@@ -228,8 +228,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             alu::sub16(d, v, &mut cpu.reg.cc);
         }
         0xA3 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let d = cpu.reg.d;
             alu::sub16(d, v, &mut cpu.reg.cc);
@@ -256,8 +255,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             alu::sub16(y, v, &mut cpu.reg.cc);
         }
         0xAC => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let y = cpu.reg.y;
             alu::sub16(y, v, &mut cpu.reg.cc);
@@ -290,15 +288,13 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             mem.write_word(addr, v);
         }
         0xAE => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
             cpu.reg.y = v;
         }
         0xAF => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.y;
             alu::ld16_flags(v, &mut cpu.reg.cc);
             mem.write_word(addr, v);
@@ -331,8 +327,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         0xCE => {
             let v = cpu.fetch_word(mem);
             alu::ld16_flags(v, &mut cpu.reg.cc);
-            cpu.reg.s = v;
-            cpu.arm_nmi();
+            cpu.set_s(v);
         }
         0xD3 => {
             // XADDD direct (undocumented)
@@ -345,8 +340,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             let addr = cpu.addr_direct(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
-            cpu.reg.s = v;
-            cpu.arm_nmi();
+            cpu.set_s(v);
         }
         0xDF => {
             let addr = cpu.addr_direct(mem);
@@ -356,23 +350,19 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         }
         0xE3 => {
             // XADDD indexed (undocumented)
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let d = cpu.reg.d;
             let _r = alu::add16(d, v, &mut cpu.reg.cc);
         }
         0xEE => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
-            cpu.reg.s = v;
-            cpu.arm_nmi();
+            cpu.set_s(v);
         }
         0xEF => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.s;
             alu::ld16_flags(v, &mut cpu.reg.cc);
             mem.write_word(addr, v);
@@ -388,8 +378,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             let addr = cpu.addr_extended(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
-            cpu.reg.s = v;
-            cpu.arm_nmi();
+            cpu.set_s(v);
         }
         0xFF => {
             let addr = cpu.addr_extended(mem);

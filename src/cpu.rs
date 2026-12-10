@@ -477,9 +477,11 @@ impl Cpu {
         self.fetch_word(mem)
     }
 
-    /// Indexed addressing: decode post-byte and return (effective_address, extra_cycles).
-    pub(super) fn addr_indexed(&mut self, mem: &mut impl Memory) -> (u16, u8) {
-        crate::addressing::indexed(self, mem)
+    /// Decode the indexed post-byte, charge its extra cycles, and return the effective address.
+    pub(super) fn addr_indexed(&mut self, mem: &mut impl Memory) -> u16 {
+        let (addr, extra) = crate::addressing::indexed(self, mem);
+        self.cycles += u64::from(extra);
+        addr
     }
 
     /// Relative 8-bit: signed offset from current PC.
@@ -494,8 +496,9 @@ impl Cpu {
         self.reg.pc.wrapping_add(offset)
     }
 
-    /// Arm the NMI (called when S is first written to).
-    pub(super) fn arm_nmi(&mut self) {
+    /// Write the hardware stack pointer and arm NMI.
+    pub(super) fn set_s(&mut self, val: u16) {
+        self.reg.s = val;
         self.nmi_armed = true;
     }
 }
