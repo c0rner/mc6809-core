@@ -1552,6 +1552,7 @@ fn cwai_entry_wait_and_wakeup_cycles() {
         let (mut cpu, mut mem) = setup(&[0x3C, 0xAF], 0x0400); // CWAI enables IRQ and FIRQ
         cpu.registers_mut().s = 0x0C00;
         mem.write_bytes(vector, &[0x05, 0x00]);
+        mem.write_bytes(0x0500, &[0x3B]); // RTI
 
         assert_eq!(cpu.step(&mut mem), 16, "CWAI entry");
         assert_eq!(cpu.registers().pc, 0x0402);
@@ -1568,6 +1569,10 @@ fn cwai_entry_wait_and_wakeup_cycles() {
         assert_eq!(cpu.registers().pc, 0x0500);
         assert_eq!(cpu.registers().s, 0x0BF4);
         assert!(mem.writes.is_empty(), "CWAI wakeup reuses the saved frame");
+
+        cpu.step(&mut mem); // RTI restores the full CWAI frame even after FIRQ.
+        assert_eq!(cpu.registers().s, 0x0C00, "RTI after vector {vector:#06x}");
+        assert_eq!(cpu.registers().pc, 0x0402);
     }
 }
 

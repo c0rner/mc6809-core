@@ -35,6 +35,11 @@ fn page0_nop_is_2_cycles() {
     assert_eq!(instruction_cycles(&[0x12]), 2);
 }
 
+#[test]
+fn page0_cwai_entry_is_16_cycles() {
+    assert_eq!(instruction_cycles(&[0x3C]), 16);
+}
+
 /// NEGA (0x40) costs 2 cycles.
 #[test]
 fn page0_nega_is_2_cycles() {
