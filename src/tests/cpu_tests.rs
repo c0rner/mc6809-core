@@ -94,6 +94,50 @@ fn lda_immediate() {
 }
 
 #[test]
+fn peek_preserves_clear_on_read_status() {
+    const STATUS_ADDR: u16 = 0x20;
+    const IRQ_PENDING: u8 = 0x80;
+
+    struct StatusBus {
+        status: u8,
+    }
+
+    impl Memory for StatusBus {
+        fn read(&mut self, addr: u16) -> u8 {
+            if addr == STATUS_ADDR {
+                return core::mem::take(&mut self.status);
+            }
+            self.peek(addr)
+        }
+
+        fn peek(&self, addr: u16) -> u8 {
+            match addr {
+                0 => 0x96, // LDA direct
+                1 => STATUS_ADDR as u8,
+                STATUS_ADDR => self.status,
+                _ => panic!("unexpected read at {addr:04X}"),
+            }
+        }
+
+        fn write(&mut self, addr: u16, _val: u8) {
+            panic!("unexpected write at {addr:04X}");
+        }
+    }
+
+    let mut bus = StatusBus {
+        status: IRQ_PENDING,
+    };
+    let mut cpu = Cpu::new();
+
+    assert_eq!(bus.peek(STATUS_ADDR), IRQ_PENDING);
+    assert_eq!(bus.status, IRQ_PENDING);
+
+    cpu.step(&mut bus);
+    assert_eq!(cpu.registers().a(), IRQ_PENDING);
+    assert_eq!(bus.status, 0);
+}
+
+#[test]
 fn ldb_immediate() {
     let (mut cpu, mut mem) = setup(&[0xC6, 0xFF], 0x0400); // LDB #$FF
     cpu.step(&mut mem);
