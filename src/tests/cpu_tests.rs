@@ -14,7 +14,10 @@
 
 //! Integration tests for the CPU — load short programs and verify behavior.
 
-use crate::{BusSignals, Cpu, Memory, registers::CC_E};
+use crate::{
+    BusSignals, ConditionCodes, Cpu, Memory, Registers,
+    registers::{CC_C, CC_E, CC_F, CC_H, CC_I, CC_N},
+};
 
 /// Simple 64KB flat RAM mem for testing.
 struct TestMem {
@@ -1550,7 +1553,18 @@ fn cwai_entry_wait_and_wakeup_cycles() {
 
     for (vector, signal_interrupt) in interrupts {
         let (mut cpu, mut mem) = setup(&[0x3C, 0xAF], 0x0400); // CWAI enables IRQ and FIRQ
-        cpu.registers_mut().s = 0x0C00;
+        let saved_flags = CC_H | CC_N | CC_C;
+        let initial = Registers {
+            d: 0x1234,
+            dp: 0x56,
+            x: 0x789A,
+            y: 0xBCDE,
+            u: 0xF123,
+            s: 0x0C00,
+            pc: 0x0400,
+            cc: ConditionCodes::from_byte(saved_flags | CC_F | CC_I),
+        };
+        *cpu.registers_mut() = initial;
         mem.write_bytes(vector, &[0x05, 0x00]);
         mem.write_bytes(0x0500, &[0x3B]); // RTI
 
@@ -1570,9 +1584,27 @@ fn cwai_entry_wait_and_wakeup_cycles() {
         assert_eq!(cpu.registers().s, 0x0BF4);
         assert!(mem.writes.is_empty(), "CWAI wakeup reuses the saved frame");
 
-        cpu.step(&mut mem); // RTI restores the full CWAI frame even after FIRQ.
-        assert_eq!(cpu.registers().s, 0x0C00, "RTI after vector {vector:#06x}");
-        assert_eq!(cpu.registers().pc, 0x0402);
+        // Simulate handler clobbers while keeping both interrupt lines masked.
+        {
+            let mut regs = cpu.registers_mut();
+            regs.d = 0;
+            regs.dp = 0;
+            regs.x = 0;
+            regs.y = 0;
+            regs.u = 0;
+            regs.cc = ConditionCodes::from_byte(CC_F | CC_I);
+        }
+
+        cpu.step(&mut mem); // RTI
+        let restored = cpu.registers();
+        assert_eq!(restored.d, initial.d);
+        assert_eq!(restored.dp, initial.dp);
+        assert_eq!(restored.x, initial.x);
+        assert_eq!(restored.y, initial.y);
+        assert_eq!(restored.u, initial.u);
+        assert_eq!(restored.s, initial.s, "RTI after vector {vector:#06x}");
+        assert_eq!(restored.pc, 0x0402);
+        assert_eq!(restored.cc.to_byte(), saved_flags | CC_E);
     }
 }
 
