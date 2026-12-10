@@ -32,6 +32,9 @@ pub const VEC_FIRQ: u16 = 0xFFF6;
 pub const VEC_SWI2: u16 = 0xFFF4;
 pub const VEC_SWI3: u16 = 0xFFF2;
 
+// Vector fetch uses two bus reads and two internal cycles.
+const CWAI_WAKEUP_CYCLES: u64 = 4;
+
 // ---------------------------------------------------------------------------
 // CPU state
 // ---------------------------------------------------------------------------
@@ -337,11 +340,11 @@ impl Cpu {
                 self.reg.cc.set_entire(true);
                 self.push_entire_state(mem);
             }
-            self.cwai = false;
             self.reg.cc.set_irq_inhibit(true);
             self.reg.cc.set_firq_inhibit(true);
             self.reg.pc = mem.read_word(VEC_NMI);
-            self.cycles += 19;
+            self.cycles += if self.cwai { CWAI_WAKEUP_CYCLES } else { 19 };
+            self.cwai = false;
             return true;
         }
 
@@ -352,11 +355,11 @@ impl Cpu {
                 self.push_word_s(mem, self.reg.pc);
                 self.push_byte_s(mem, self.reg.cc.to_byte());
             }
-            self.cwai = false;
             self.reg.cc.set_irq_inhibit(true);
             self.reg.cc.set_firq_inhibit(true);
             self.reg.pc = mem.read_word(VEC_FIRQ);
-            self.cycles += 10;
+            self.cycles += if self.cwai { CWAI_WAKEUP_CYCLES } else { 10 };
+            self.cwai = false;
             return true;
         }
 
@@ -366,10 +369,10 @@ impl Cpu {
                 self.reg.cc.set_entire(true);
                 self.push_entire_state(mem);
             }
-            self.cwai = false;
             self.reg.cc.set_irq_inhibit(true);
             self.reg.pc = mem.read_word(VEC_IRQ);
-            self.cycles += 19;
+            self.cycles += if self.cwai { CWAI_WAKEUP_CYCLES } else { 19 };
+            self.cwai = false;
             return true;
         }
 

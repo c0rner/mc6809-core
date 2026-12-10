@@ -24,13 +24,14 @@ use crate::registers::{CC_C, CC_F, CC_H, CC_I, CC_N, CC_V, CC_Z};
 /// Base cycle counts for Page 0 opcodes (0x00..0xFF).
 /// Indexed-mode entries show the *base* cycles; extra cycles from the
 /// post-byte are added separately.
+/// CWAI's base cycles cover execution through stacking the full state.
 #[rustfmt::skip]
 const PAGE0_CYCLES: [u8; 256] = [
 //  0   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
     6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  3,  6, // 0x
     1,  1,  2,  2,  1,  1,  5,  9,  3,  2,  3,  2,  3,  2,  8,  7, // 1x (10,11 = page prefix)
     3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3, // 2x
-    4,  4,  4,  4,  5,  5,  5,  5,  4,  5,  3,  6, 21, 11, 19, 19, // 3x
+    4,  4,  4,  4,  5,  5,  5,  5,  4,  5,  3,  6, 16, 11, 19, 19, // 3x
     2,  1,  1,  2,  2,  2,  2,  2,  2,  2,  2,  2,  2,  2,  1,  2, // 4x
     2,  1,  1,  2,  2,  2,  2,  2,  2,  2,  2,  2,  2,  2,  1,  2, // 5x
     6,  1,  1,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  3,  6, // 6x
