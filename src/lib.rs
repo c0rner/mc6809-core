@@ -12,9 +12,11 @@
 //   See the License for the specific language governing permissions and
 //   limitations under the License.
 
+#![no_std]
+
 //! # mc6809-core
 //!
-//! A Motorola 6809 CPU emulator core.
+//! A `no_std` Motorola 6809 CPU emulator core.
 //!
 //! Provides a [`Cpu`] that executes 6809 instructions against any memory system
 //! implementing the [`Memory`] trait. Peripheral timing and interrupt signals are
@@ -29,7 +31,8 @@
 //! struct FlatRam([u8; 65536]);
 //!
 //! impl Memory for FlatRam {
-//!     fn read(&mut self, addr: u16) -> u8 { self.0[addr as usize] }
+//!     fn read(&mut self, addr: u16) -> u8 { self.peek(addr) }
+//!     fn peek(&self, addr: u16) -> u8 { self.0[addr as usize] }
 //!     fn write(&mut self, addr: u16, val: u8) { self.0[addr as usize] = val; }
 //! }
 //!
@@ -43,6 +46,7 @@
 //! let mut cpu = Cpu::new();
 //! cpu.reset(&mut mem);
 //! assert_eq!(cpu.registers().pc, 0x0400);
+//! assert_eq!(mem.peek(cpu.registers().pc), 0x12);
 //! cpu.step(&mut mem);
 //! assert_eq!(cpu.registers().pc, 0x0401);
 //! ```
@@ -59,6 +63,9 @@ pub use cpu::{Cpu, RegistersMut, instruction_cycles};
 pub use memory::Memory;
 pub use peripheral::{BusSignals, Clocked};
 pub use registers::{ConditionCodes, Registers};
+
+#[cfg(test)]
+extern crate std;
 
 #[cfg(test)]
 mod tests;

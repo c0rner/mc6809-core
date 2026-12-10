@@ -87,6 +87,10 @@ impl Default for TestHarness {
 
 impl Memory for TestHarness {
     fn read(&mut self, addr: u16) -> u8 {
+        self.peek(addr)
+    }
+
+    fn peek(&self, addr: u16) -> u8 {
         self.mem[addr as usize]
     }
 

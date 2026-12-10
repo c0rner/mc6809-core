@@ -35,6 +35,10 @@ impl FlatMem {
 
 impl Memory for FlatMem {
     fn read(&mut self, addr: u16) -> u8 {
+        self.peek(addr)
+    }
+
+    fn peek(&self, addr: u16) -> u8 {
         self.mem[addr as usize]
     }
 

@@ -4,9 +4,10 @@ mc6809-core is a small, focused Rust library implementing the Motorola 6809 CPU 
 
 Features
 - Accurate 6809 instruction execution and addressing modes
-- A `Memory` trait for pluggable memory and I/O backends
+- A `Memory` trait for pluggable memory and I/O backends, with side-effect-free inspection via `peek`
 - A `Clocked` trait for peripheral timing and interrupt signal delivery, kept separate from memory access
 - Lightweight API suitable for embedding in emulators, disassemblers, and debuggers
+- A `no_std` library for bare-metal and other targets without the standard library
 
 [![Crates.io][crates-badge]][crates-url]
 [![Apache licensed][license-badge]][license-url]
@@ -23,7 +24,8 @@ use mc6809_core::{Cpu, Memory};
 struct FlatRam([u8; 65536]);
 
 impl Memory for FlatRam {
-    fn read(&mut self, addr: u16) -> u8 { self.0[addr as usize] }
+    fn read(&mut self, addr: u16) -> u8 { self.peek(addr) }
+    fn peek(&self, addr: u16) -> u8 { self.0[addr as usize] }
     fn write(&mut self, addr: u16, val: u8) { self.0[addr as usize] = val; }
 }
 
@@ -37,9 +39,14 @@ mem.0[0x0400] = 0x12;
 let mut cpu = Cpu::new();
 cpu.reset(&mut mem);
 assert_eq!(cpu.registers().pc, 0x0400);
+assert_eq!(mem.peek(cpu.registers().pc), 0x12);
 cpu.step(&mut mem);
 assert_eq!(cpu.registers().pc, 0x0401);
 ```
+
+CPU reads use `Memory::read`, which can trigger device behavior such as clearing an
+interrupt flag. Debuggers and disassemblers can call `Memory::peek` through a shared
+reference to inspect the same address without triggering that behavior.
 
 Systems with peripherals implement both traits on the same type. The `Memory` trait is
 passed to the CPU, while `Clocked::tick` is called separately by the host loop.

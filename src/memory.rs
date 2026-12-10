@@ -19,8 +19,14 @@
 /// Re-implementations of word read/write methods must use big-endian byte order
 /// (high byte at `addr`, low byte at `addr + 1`).
 pub trait Memory {
-    /// Read a byte from the given address.
+    /// Read a byte from the given address, applying any bus or device read side effects.
     fn read(&mut self, addr: u16) -> u8;
+
+    /// Inspect a byte at the given address without side effects.
+    ///
+    /// Debuggers and disassemblers can use this to inspect memory-mapped I/O
+    /// without acknowledging interrupts, consuming data, or altering bus state.
+    fn peek(&self, addr: u16) -> u8;
 
     /// Write a byte to the given address.
     fn write(&mut self, addr: u16, val: u8);
