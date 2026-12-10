@@ -14,7 +14,10 @@
 
 //! Integration tests for the CPU — load short programs and verify behavior.
 
-use crate::{BusSignals, Cpu, Memory, registers::CC_E};
+use crate::{
+    BusSignals, ConditionCodes, Cpu, Memory, Registers,
+    registers::{CC_C, CC_E, CC_F, CC_H, CC_I, CC_N},
+};
 
 /// Simple 64KB flat RAM mem for testing.
 struct TestMem {
@@ -1541,33 +1544,68 @@ fn set_irq_false_de_asserts_line() {
 }
 
 #[test]
-fn cwai_idles_until_irq() {
-    // CWAI 0xAF clears F(bit6) and I(bit4): 0b10101111 ANDed into CC.
-    let (mut cpu, mut mem) = setup(&[0x3C, 0xAF], 0x0400);
-    cpu.registers_mut().s = 0x0C00;
-    mem.mem[0xFFF8] = 0x05;
-    mem.mem[0xFFF9] = 0x00;
-    mem.mem[0x0500] = 0x3B; // RTI
+fn cwai_entry_wait_and_wakeup_cycles() {
+    let interrupts = [
+        (crate::cpu::VEC_NMI, Cpu::trigger_nmi as fn(&mut Cpu)),
+        (crate::cpu::VEC_IRQ, |cpu| cpu.set_irq(true)),
+        (crate::cpu::VEC_FIRQ, |cpu| cpu.set_firq(true)),
+    ];
 
-    let cyc = cpu.step(&mut mem); // executes CWAI: pushes state, sets cwai
-    assert!(cyc > 1, "CWAI should take several cycles");
-    assert_eq!(cpu.registers().pc, 0x0402, "PC advanced past CWAI operand");
+    for (vector, signal_interrupt) in interrupts {
+        let (mut cpu, mut mem) = setup(&[0x3C, 0xAF], 0x0400); // CWAI enables IRQ and FIRQ
+        let saved_flags = CC_H | CC_N | CC_C;
+        let initial = Registers {
+            d: 0x1234,
+            dp: 0x56,
+            x: 0x789A,
+            y: 0xBCDE,
+            u: 0xF123,
+            s: 0x0C00,
+            pc: 0x0400,
+            cc: ConditionCodes::from_byte(saved_flags | CC_F | CC_I),
+        };
+        *cpu.registers_mut() = initial;
+        mem.write_bytes(vector, &[0x05, 0x00]);
+        mem.write_bytes(0x0500, &[0x3B]); // RTI
 
-    // With no interrupt, subsequent steps should idle (1 cycle each), not advance PC
-    for _ in 0..3 {
-        let c = cpu.step(&mut mem);
-        assert_eq!(c, 1, "CWAI should idle with 1 cycle while waiting");
-        assert_eq!(
-            cpu.registers().pc,
-            0x0402,
-            "PC must not advance during CWAI wait"
-        );
+        assert_eq!(cpu.step(&mut mem), 16, "CWAI entry");
+        assert_eq!(cpu.registers().pc, 0x0402);
+        assert_eq!(cpu.registers().s, 0x0BF4, "CWAI stacks 12 bytes");
+        mem.writes.clear();
+
+        for _ in 0..3 {
+            assert_eq!(cpu.step(&mut mem), 1, "CWAI idle");
+            assert_eq!(cpu.registers().pc, 0x0402);
+        }
+
+        signal_interrupt(&mut cpu);
+        assert_eq!(cpu.step(&mut mem), 4, "wakeup via vector {vector:#06x}");
+        assert_eq!(cpu.registers().pc, 0x0500);
+        assert_eq!(cpu.registers().s, 0x0BF4);
+        assert!(mem.writes.is_empty(), "CWAI wakeup reuses the saved frame");
+
+        // Simulate handler clobbers while keeping both interrupt lines masked.
+        {
+            let mut regs = cpu.registers_mut();
+            regs.d = 0;
+            regs.dp = 0;
+            regs.x = 0;
+            regs.y = 0;
+            regs.u = 0;
+            regs.cc = ConditionCodes::from_byte(CC_F | CC_I);
+        }
+
+        cpu.step(&mut mem); // RTI
+        let restored = cpu.registers();
+        assert_eq!(restored.d, initial.d);
+        assert_eq!(restored.dp, initial.dp);
+        assert_eq!(restored.x, initial.x);
+        assert_eq!(restored.y, initial.y);
+        assert_eq!(restored.u, initial.u);
+        assert_eq!(restored.s, initial.s, "RTI after vector {vector:#06x}");
+        assert_eq!(restored.pc, 0x0402);
+        assert_eq!(restored.cc.to_byte(), saved_flags | CC_E);
     }
-
-    // Assert IRQ — next step should service it without re-pushing state
-    cpu.set_irq(true);
-    cpu.step(&mut mem);
-    assert_eq!(cpu.registers().pc, 0x0500, "CWAI should wake on IRQ");
 }
 
 #[test]

@@ -23,6 +23,9 @@ use crate::memory::Memory;
 
 /// Returns the base cycle count for a 6809 instruction.
 ///
+/// For CWAI, this returns 16 cycles to enter the wait state. Idle cycles and
+/// the 4 cycles to vector to the interrupt handler are charged separately.
+///
 /// Pass the raw instruction bytes starting at the opcode byte. The function
 /// inspects `bytes[0]` to detect the page prefix (0x10 = page 1, 0x11 = page 2)
 /// and dispatches to the appropriate cycle table.
