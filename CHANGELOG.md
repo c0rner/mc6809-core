@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **BREAKING** `Memory::peek(&self, addr: u16) -> u8` is required on all memory backends for side-effect-free inspection.
+- The library supports `no_std` targets.
+
 ## [0.4.0] - 2026-11-25
 
 ### Added

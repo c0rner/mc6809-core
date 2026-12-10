@@ -113,7 +113,7 @@ impl Cpu {
 
     /// Mutable access to the programmer-visible registers via an RAII guard.
     ///
-    /// The guard implements [`std::ops::Deref`] and [`std::ops::DerefMut`] for
+    /// The guard implements [`core::ops::Deref`] and [`core::ops::DerefMut`] for
     /// [`Registers`], giving transparent read/write access to all fields. On drop
     /// it checks whether the hardware stack pointer (S) changed and, if so, arms
     /// the NMI — matching the real 6809 behaviour where the first write to S
@@ -520,14 +520,14 @@ pub struct RegistersMut<'a> {
     prev_s: u16,
 }
 
-impl std::ops::Deref for RegistersMut<'_> {
+impl core::ops::Deref for RegistersMut<'_> {
     type Target = Registers;
     fn deref(&self) -> &Registers {
         &self.cpu.reg
     }
 }
 
-impl std::ops::DerefMut for RegistersMut<'_> {
+impl core::ops::DerefMut for RegistersMut<'_> {
     fn deref_mut(&mut self) -> &mut Registers {
         &mut self.cpu.reg
     }
@@ -547,4 +547,4 @@ impl fmt::Debug for Cpu {
     }
 }
 
-use std::fmt;
+use core::fmt;

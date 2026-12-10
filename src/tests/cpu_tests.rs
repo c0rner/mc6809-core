@@ -14,6 +14,8 @@
 
 //! Integration tests for the CPU — load short programs and verify behavior.
 
+use std::{println, vec::Vec};
+
 use crate::{
     BusSignals, ConditionCodes, Cpu, Memory, Registers,
     registers::{CC_C, CC_E, CC_F, CC_H, CC_I, CC_N},
@@ -47,12 +49,15 @@ impl TestMem {
 
 impl Memory for TestMem {
     fn read(&mut self, addr: u16) -> u8 {
-        println!(
-            "TestBus: Read {:04X} = {:02X}",
-            addr, self.mem[addr as usize]
-        );
+        let value = self.peek(addr);
+        println!("TestBus: Read {:04X} = {:02X}", addr, value);
+        value
+    }
+
+    fn peek(&self, addr: u16) -> u8 {
         self.mem[addr as usize]
     }
+
     fn write(&mut self, addr: u16, val: u8) {
         println!("TestBus: Write {:04X} = {:02X}", addr, val);
         self.writes.push((addr, val));

@@ -15,7 +15,7 @@
 //! Unit tests for the CPU registers.
 
 use crate::registers::{ConditionCodes, Registers};
-use std::mem;
+use core::mem;
 
 // These are offsets into `reg` (which starts at offset 0), matching the
 // JIT/FFI contract defined by `#[repr(C)]` in `Registers`.
