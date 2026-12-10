@@ -19,7 +19,7 @@
 use crate::alu;
 use crate::cpu::Cpu;
 use crate::memory::Memory;
-use crate::registers::{CC_C, CC_F, CC_H, CC_I, CC_N, CC_V, CC_Z};
+use crate::registers::{CC_C, CC_F, CC_H, CC_I, CC_N, CC_V, CC_Z, ConditionCodes};
 
 /// Base cycle counts for Page 0 opcodes (0x00..0xFF).
 /// Indexed-mode entries show the *base* cycles; extra cycles from the
@@ -61,9 +61,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         0x00 | 0x01 => {
             // NEG direct (0x00) and (0x01, undoc)
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::neg8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::neg8);
         }
         0x02 => {
             // XNC direct (undocumented)
@@ -80,51 +78,37 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         0x03 => {
             // COM direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::com8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::com8);
         }
         0x04 | 0x05 => {
             // LSR direct (0x04) and (0x05, undoc)
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::lsr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::lsr8);
         }
         0x06 => {
             // ROR direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::ror8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::ror8);
         }
         0x07 => {
             // ASR direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::asr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asr8);
         }
         0x08 => {
             // ASL/LSL direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::asl8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asl8);
         }
         0x09 => {
             // ROL direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::rol8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::rol8);
         }
         0x0A => {
             // DEC direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::dec8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::dec8);
         }
         0x0B => {
             // XDEC direct (undocumented)
@@ -145,9 +129,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         0x0C => {
             // INC direct
             let addr = cpu.addr_direct(mem);
-            let val = mem.read(addr);
-            let r = alu::inc8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::inc8);
         }
         0x0D => {
             // TST direct
@@ -367,30 +349,25 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         // =================================================================
         0x30 => {
             // LEAX indexed
-            let (ea, extra) = cpu.addr_indexed(mem);
+            let ea = cpu.addr_indexed(mem);
             cpu.reg.x = ea;
             cpu.reg.cc.set_zero(ea == 0);
-            cpu.cycles += extra as u64;
         }
         0x31 => {
             // LEAY indexed
-            let (ea, extra) = cpu.addr_indexed(mem);
+            let ea = cpu.addr_indexed(mem);
             cpu.reg.y = ea;
             cpu.reg.cc.set_zero(ea == 0);
-            cpu.cycles += extra as u64;
         }
         0x32 => {
             // LEAS indexed
-            let (ea, extra) = cpu.addr_indexed(mem);
-            cpu.reg.s = ea;
-            cpu.arm_nmi();
-            cpu.cycles += extra as u64;
+            let ea = cpu.addr_indexed(mem);
+            cpu.set_s(ea);
         }
         0x33 => {
             // LEAU indexed
-            let (ea, extra) = cpu.addr_indexed(mem);
+            let ea = cpu.addr_indexed(mem);
             cpu.reg.u = ea;
-            cpu.cycles += extra as u64;
         }
         0x34 => {
             // PSHS
@@ -671,17 +648,13 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         // =================================================================
         0x60 | 0x61 => {
             // NEG indexed (0x60) and (0x61, undoc)
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::neg8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::neg8);
         }
         0x62 => {
             // XNC indexed (undocumented)
             // This instruction behaves like NEG if C=0 or COM if C=1
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let val = mem.read(addr);
             let r = if cpu.reg.cc.carry() {
                 alu::com8(val, &mut cpu.reg.cc)
@@ -691,54 +664,33 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             mem.write(addr, r);
         }
         0x63 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::com8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::com8);
         }
         0x64 | 0x65 => {
             // LSR indexed (0x64) and (0x65, undoc)
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::lsr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::lsr8);
         }
         0x66 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::ror8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::ror8);
         }
         0x67 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::asr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asr8);
         }
         0x68 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::asl8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asl8);
         }
         0x69 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::rol8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::rol8);
         }
         0x6A => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::dec8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::dec8);
         }
         0x6B => {
             // XDEC indexed (undocumented)
@@ -750,36 +702,29 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             // V - set if the operand is 0x80, otherwise cleared (the same as DEC)
             // C - cleared if the operand is zero, otherwise set (different to DEC)
             // all other flags unchanged
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let val = mem.read(addr);
             let r = alu::dec8(val, &mut cpu.reg.cc);
             cpu.reg.cc.set_carry(val != 0);
             mem.write(addr, r);
         }
         0x6C => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
-            let val = mem.read(addr);
-            let r = alu::inc8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            let addr = cpu.addr_indexed(mem);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::inc8);
         }
         0x6D => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let val = mem.read(addr);
             alu::tst8(val, &mut cpu.reg.cc);
         }
         0x6E => {
             // JMP indexed
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             cpu.reg.pc = addr;
         }
         0x6F => {
             // CLR indexed
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let r = alu::clr8(&mut cpu.reg.cc);
             mem.write(addr, r);
         }
@@ -790,9 +735,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         0x70 | 0x71 => {
             // NEG extended (0x70) and (0x71, undoc)
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::neg8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::neg8);
         }
         0x72 => {
             // XNC extended (undocumented)
@@ -808,46 +751,32 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         }
         0x73 => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::com8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::com8);
         }
         0x74 | 0x75 => {
             // LSR extended (0x74) and (0x75, undoc)
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::lsr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::lsr8);
         }
         0x76 => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::ror8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::ror8);
         }
         0x77 => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::asr8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asr8);
         }
         0x78 => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::asl8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::asl8);
         }
         0x79 => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::rol8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::rol8);
         }
         0x7A => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::dec8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::dec8);
         }
         0x7B => {
             // XDEC extended (undocumented)
@@ -867,9 +796,7 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         }
         0x7C => {
             let addr = cpu.addr_extended(mem);
-            let val = mem.read(addr);
-            let r = alu::inc8(val, &mut cpu.reg.cc);
-            mem.write(addr, r);
+            rmw8(mem, addr, &mut cpu.reg.cc, alu::inc8);
         }
         0x7D => {
             let addr = cpu.addr_extended(mem);
@@ -1091,122 +1018,106 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         // 0xA0..0xAF — Indexed A / D / X
         // =================================================================
         0xA0 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::sub8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xA1 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             alu::sub8(a, v, &mut cpu.reg.cc);
         }
         0xA2 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::sbc8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xA3 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let d = cpu.reg.d;
             let r = alu::sub16(d, v, &mut cpu.reg.cc);
             cpu.reg.d = r;
         }
         0xA4 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::and8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xA5 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             alu::and8(a, v, &mut cpu.reg.cc);
         }
         0xA6 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             alu::ld8_flags(v, &mut cpu.reg.cc);
             cpu.reg.set_a(v);
         }
         0xA7 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.a();
             alu::ld8_flags(v, &mut cpu.reg.cc);
             mem.write(addr, v);
         }
         0xA8 => {
             // EORA indexed
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::eor8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xA9 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::adc8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xAA => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::or8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xAB => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let a = cpu.reg.a();
             let r = alu::add8(a, v, &mut cpu.reg.cc);
             cpu.reg.set_a(r);
         }
         0xAC => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let x = cpu.reg.x;
             alu::sub16(x, v, &mut cpu.reg.cc);
         }
         0xAD => {
             // JSR indexed
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             cpu.push_word_s(mem, cpu.reg.pc);
             cpu.reg.pc = addr;
         }
         0xAE => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
             cpu.reg.x = v;
         }
         0xAF => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.x;
             alu::ld16_flags(v, &mut cpu.reg.cc);
             mem.write_word(addr, v);
@@ -1519,92 +1430,80 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         // 0xE0..0xEF — Indexed B / D / U
         // =================================================================
         0xE0 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::sub8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xE1 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             alu::sub8(b, v, &mut cpu.reg.cc);
         }
         0xE2 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::sbc8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xE3 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             let d = cpu.reg.d;
             let r = alu::add16(d, v, &mut cpu.reg.cc);
             cpu.reg.d = r;
         }
         0xE4 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::and8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xE5 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             alu::and8(b, v, &mut cpu.reg.cc);
         }
         0xE6 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             alu::ld8_flags(v, &mut cpu.reg.cc);
             cpu.reg.set_b(v);
         }
         0xE7 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.b();
             alu::ld8_flags(v, &mut cpu.reg.cc);
             mem.write(addr, v);
         }
         0xE8 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::eor8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xE9 => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::adc8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xEA => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::or8(b, v, &mut cpu.reg.cc);
             cpu.reg.set_b(r);
         }
         0xEB => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read(addr);
             let b = cpu.reg.b();
             let r = alu::add8(b, v, &mut cpu.reg.cc);
@@ -1612,29 +1511,25 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
         }
         0xEC => {
             // LDD indexed
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
             cpu.reg.d = v;
         }
         0xED => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.d;
             alu::ld16_flags(v, &mut cpu.reg.cc);
             mem.write_word(addr, v);
         }
         0xEE => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = mem.read_word(addr);
             alu::ld16_flags(v, &mut cpu.reg.cc);
             cpu.reg.u = v;
         }
         0xEF => {
-            let (addr, ex) = cpu.addr_indexed(mem);
-            cpu.cycles += ex as u64;
+            let addr = cpu.addr_indexed(mem);
             let v = cpu.reg.u;
             alu::ld16_flags(v, &mut cpu.reg.cc);
             mem.write_word(addr, v);
@@ -1754,6 +1649,17 @@ pub(super) fn execute(cpu: &mut Cpu, mem: &mut impl Memory, opcode: u8) {
             cpu.set_illegal();
         }
     }
+}
+
+fn rmw8(
+    mem: &mut impl Memory,
+    addr: u16,
+    cc: &mut ConditionCodes,
+    op: impl FnOnce(u8, &mut ConditionCodes) -> u8,
+) {
+    let val = mem.read(addr);
+    let result = op(val, cc);
+    mem.write(addr, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -1903,8 +1809,8 @@ fn pulu(cpu: &mut Cpu, mem: &mut impl Memory, post: u8) {
         cpu.cycles += 2;
     }
     if post & 0x40 != 0 {
-        cpu.reg.s = cpu.pull_word_u(mem);
-        cpu.arm_nmi();
+        let val = cpu.pull_word_u(mem);
+        cpu.set_s(val);
         cpu.cycles += 2;
     } // S instead of U
     if post & 0x80 != 0 {
@@ -1942,14 +1848,11 @@ fn write_reg(cpu: &mut Cpu, code: u8, val: u16) {
         0x1 => cpu.reg.x = val,
         0x2 => cpu.reg.y = val,
         0x3 => cpu.reg.u = val,
-        0x4 => {
-            cpu.reg.s = val;
-            cpu.arm_nmi();
-        }
+        0x4 => cpu.set_s(val),
         0x5 => cpu.reg.pc = val,
         0x8 => cpu.reg.set_a(val as u8),
         0x9 => cpu.reg.set_b(val as u8),
-        0xA => cpu.reg.cc = crate::registers::ConditionCodes::from_byte(val as u8),
+        0xA => cpu.reg.cc = ConditionCodes::from_byte(val as u8),
         0xB => cpu.reg.dp = val as u8,
         _ => {} // undefined register — ignore
     }

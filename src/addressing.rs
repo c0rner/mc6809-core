@@ -160,10 +160,7 @@ fn set_index_reg(cpu: &mut Cpu, post: u8, val: u16) {
         0 => cpu.reg.x = val,
         1 => cpu.reg.y = val,
         2 => cpu.reg.u = val,
-        3 => {
-            cpu.reg.s = val;
-            cpu.arm_nmi();
-        }
+        3 => cpu.set_s(val),
         _ => unreachable!(),
     }
 }
