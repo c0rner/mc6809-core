@@ -35,10 +35,9 @@ pub const VEC_SWI3: u16 = 0xFFF2;
 // Vector fetch uses two bus reads and two internal cycles.
 const CWAI_WAKEUP_CYCLES: u64 = 4;
 
-// Instruction-stepped approximation. Motorola MC6809 datasheet, Figure 6
-// (RESET Timing), shows six cycles before the first opcode fetch. See the
-// README for the bus sequence to model in the cycle-accurate core.
-const RESET_VECTOR_CYCLES: u64 = 4;
+// Motorola MC6809 datasheet, Figure 6 (RESET Timing). Three recovery
+// cycles, two vector reads and one internal cycle precede the first opcode.
+const RESET_VECTOR_CYCLES: u64 = 6;
 
 // ---------------------------------------------------------------------------
 // CPU state
@@ -242,8 +241,8 @@ impl Cpu {
     ///
     /// While RESET is held, this consumes one idle cycle without accessing
     /// memory. After release it resets the CPU, fetches the vector, and returns
-    /// four cycles, the first cycles counted since reset. This approximates
-    /// the six cycles shown in Figure 6 of the Motorola MC6809 datasheet.
+    /// six cycles, the first cycles counted since reset. Only the two vector
+    /// reads access memory during those six cycles.
     /// The next step fetches the first opcode. RESET takes priority over halt.
     /// A halted CPU with no RESET activity returns zero.
     ///

@@ -80,14 +80,13 @@ still available for simpler setups where NMI edge detection is handled by the ca
 
 ### RESET timing
 
-The instruction-stepped core charges four cycles for the first `Cpu::step`
+The instruction-stepped core charges six cycles for the first `Cpu::step`
 after RESET is released. It reads only the two vector bytes. The next step
 fetches the first opcode.
 
 [Motorola's MC6809 datasheet, Figure 6, notes 1 and 3](https://m-eicher.de/wp-content/uploads/2023/03/Computer_MC6809_DataSheet.pdf#page=7)
-shows `$FFFE` on the address bus while RESET is held. The cycle-accurate
-core will need to account for the following six cycles between release and
-the first opcode fetch.
+shows `$FFFE` on the address bus while RESET is held. The core counts the
+full sequence below without simulating each address bus transition.
 
 | Cycle after release | Address bus | Activity |
 | --- | --- | --- |

@@ -1703,8 +1703,8 @@ fn held_reset_idles_without_bus_access_and_releases_halt() {
     mem.set_reset_vector(0x0500);
     mem.mem[0x0500] = 0x12; // NOP
     cpu.apply_signals(BusSignals::EMPTY);
-    assert_eq!(cpu.step(&mut mem), 4);
-    assert_eq!(cpu.cycles(), 4);
+    assert_eq!(cpu.step(&mut mem), 6);
+    assert_eq!(cpu.cycles(), 6);
     assert_eq!(mem.reads, [0xFFFE, 0xFFFF]);
     assert_eq!(cpu.registers().pc, 0x0500);
     assert!(!cpu.halted());
@@ -1721,8 +1721,8 @@ fn run_counts_elapsed_cycles_across_a_pending_reset() {
     cpu.apply_signals(BusSignals::RESET);
     cpu.apply_signals(BusSignals::EMPTY);
 
-    assert_eq!(cpu.run(&mut mem, 7), 7); // reset vector, then BRA
-    assert_eq!(cpu.cycles(), 7);
+    assert_eq!(cpu.run(&mut mem, 9), 9); // RESET release (6), then BRA (3)
+    assert_eq!(cpu.cycles(), 9);
     assert_eq!(cpu.registers().pc, 0x0400);
 }
 
@@ -1740,7 +1740,7 @@ fn reset_preserves_held_interrupt_levels() {
         mem.write_bytes(vector, &[0x05, 0x00]);
         cpu.apply_signals(signal | BusSignals::RESET);
         cpu.apply_signals(signal);
-        assert_eq!(cpu.step(&mut mem), 4);
+        assert_eq!(cpu.step(&mut mem), 6);
 
         assert_eq!(cpu.step(&mut mem), 2); // Interrupt is masked after reset.
         {
@@ -1773,7 +1773,7 @@ fn reset_clears_pending_nmi_without_retriggering_a_held_pin() {
     cpu.apply_signals(BusSignals::NMI);
     cpu.apply_signals(BusSignals::NMI | BusSignals::RESET);
     cpu.apply_signals(BusSignals::NMI);
-    assert_eq!(cpu.step(&mut mem), 4);
+    assert_eq!(cpu.step(&mut mem), 6);
 
     cpu.registers_mut().s = 0x0C00; // Re-arm NMI after reset.
     cpu.apply_signals(BusSignals::NMI);

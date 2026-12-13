@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BusSignals::EMPTY` names the pin state with every input de-asserted.
 
 ### Changed
-- **BREAKING** `Cpu::apply_signals(signals)` takes one complete pin snapshot. The CPU tracks NMI edges and handles RESET. While RESET is held, steps consume idle cycles. The first step after release fetches the reset vector and clears halt.
+- **BREAKING** `Cpu::apply_signals(signals)` takes one complete pin snapshot. The CPU tracks NMI edges and handles RESET. While RESET is held, steps consume idle cycles. The first step after release fetches the reset vector, clears halt, and consumes six cycles.
 
 ### Fixed
 - Complementing `BusSignals` flips only defined pin bits.
