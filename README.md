@@ -78,6 +78,27 @@ step and deliver the resulting pin snapshots.
 The individual `cpu.set_irq()`, `cpu.set_firq()`, and `cpu.trigger_nmi()` methods are
 still available for simpler setups where NMI edge detection is handled by the caller.
 
+### RESET timing
+
+The instruction-stepped core charges four cycles for the first `Cpu::step`
+after RESET is released. It reads only the two vector bytes. The next step
+fetches the first opcode.
+
+[Motorola's MC6809 datasheet, Figure 6, notes 1 and 3](https://m-eicher.de/wp-content/uploads/2023/03/Computer_MC6809_DataSheet.pdf#page=7)
+shows `$FFFE` on the address bus while RESET is held. The cycle-accurate
+core will need to account for the following six cycles between release and
+the first opcode fetch.
+
+| Cycle after release | Address bus | Activity |
+| --- | --- | --- |
+| 1–3 | `$FFFE` | Reset recovery |
+| 4 | `$FFFE` | Read the high byte of the new PC |
+| 5 | `$FFFF` | Read the low byte of the new PC |
+| 6 | `$FFFF` | Internal cycle (dummy access) |
+
+Motorola notes that parts with date codes beginning with `7F` or `5A`
+come out of RESET one cycle earlier than shown.
+
 Behavior notes
 - Illegal opcodes set `Cpu::illegal()` but do not halt the CPU by default. This matches the default 6809-style execution model and leaves trap/stop policy to the host. You can configure the CPU to automatically halt on illegal instructions using `Cpu::new().with_halt_on_invalid(true)`.
 - Repeated page-prefix chaining (`0x10`/`0x11` after an initial page prefix) is intentionally not implemented. Only a single leading page prefix is recognised.
