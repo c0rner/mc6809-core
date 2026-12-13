@@ -35,6 +35,10 @@ pub const VEC_SWI3: u16 = 0xFFF2;
 // Vector fetch uses two bus reads and two internal cycles.
 const CWAI_WAKEUP_CYCLES: u64 = 4;
 
+// Motorola MC6809 datasheet, Figure 6 (RESET Timing). Three recovery
+// cycles, two vector reads and one internal cycle precede the first opcode.
+const RESET_VECTOR_CYCLES: u64 = 6;
+
 // ---------------------------------------------------------------------------
 // CPU state
 // ---------------------------------------------------------------------------
@@ -54,13 +58,12 @@ pub struct Cpu {
     // ---- interrupt state ----
     /// NMI is armed (becomes true after first write to S).
     nmi_armed: bool,
-    /// Pending interrupt lines: `BusSignals::NMI | BusSignals::FIRQ | BusSignals::IRQ`.
-    ///
-    /// `NMI` is an edge latch (set externally, cleared when serviced).
-    /// `FIRQ` / `IRQ` mirror the physical pin levels; only the peripheral
-    /// (via for example ['apply_signals`](Self::apply_signals) or
-    /// [`set_irq`](Self::set_irq) / [`set_firq`](Self::set_firq)) clears them.
-    int_lines: BusSignals,
+    /// NMI edge latch, cleared when serviced or reset.
+    nmi_pending: bool,
+    /// Last sampled pin levels, also updated by the direct IRQ and FIRQ setters.
+    input_pins: BusSignals,
+    /// RESET was asserted and the CPU still needs to fetch the vector on release.
+    reset_pending: bool,
     /// CWAI: entire state already pushed, waiting for a serviceable interrupt.
     cwai: bool,
     /// SYNC: waiting for any interrupt edge.
@@ -78,7 +81,9 @@ impl Cpu {
             halted: false,
             illegal: false,
             nmi_armed: false,
-            int_lines: BusSignals::default(),
+            nmi_pending: false,
+            input_pins: BusSignals::EMPTY,
+            reset_pending: false,
             cwai: false,
             sync: false,
             halt_on_invalid: false,
@@ -91,7 +96,10 @@ impl Cpu {
         self
     }
 
-    /// Hardware reset: read PC from reset vector, set I+F, clear state.
+    /// Immediately reset the CPU, read the reset vector, and zero the cycle counter.
+    ///
+    /// Sampled pin levels are preserved. If the RESET pin is held, subsequent
+    /// steps stay idle until release and then fetch the vector again.
     pub fn reset(&mut self, mem: &mut impl Memory) {
         self.reg = Registers::new();
         self.reg.cc.set_irq_inhibit(true);
@@ -101,7 +109,8 @@ impl Cpu {
         self.halted = false;
         self.illegal = false;
         self.nmi_armed = false;
-        self.int_lines = BusSignals::default();
+        self.nmi_pending = false;
+        self.reset_pending = self.input_pins.contains(BusSignals::RESET);
         self.cwai = false;
         self.sync = false;
     }
@@ -185,9 +194,9 @@ impl Cpu {
     /// (by calling `set_irq(false)`); the CPU never clears it internally.
     pub fn set_irq(&mut self, active: bool) {
         if active {
-            self.int_lines.insert(BusSignals::IRQ);
+            self.input_pins.insert(BusSignals::IRQ);
         } else {
-            self.int_lines.remove(BusSignals::IRQ);
+            self.input_pins.remove(BusSignals::IRQ);
         }
     }
 
@@ -197,81 +206,59 @@ impl Cpu {
     /// (by calling `set_firq(false)`); the CPU never clears it internally.
     pub fn set_firq(&mut self, active: bool) {
         if active {
-            self.int_lines.insert(BusSignals::FIRQ);
+            self.input_pins.insert(BusSignals::FIRQ);
         } else {
-            self.int_lines.remove(BusSignals::FIRQ);
+            self.input_pins.remove(BusSignals::FIRQ);
         }
     }
 
     /// Trigger an NMI (edge-triggered). Only effective if NMI is armed.
     pub fn trigger_nmi(&mut self) {
         if self.nmi_armed {
-            self.int_lines.insert(BusSignals::NMI);
+            self.nmi_pending = true;
         }
     }
 
-    /// Apply a snapshot of bus signals to the CPU, handling NMI edge detection.
+    /// Apply a complete pin-state snapshot. IRQ and FIRQ follow their levels,
+    /// and a rising NMI edge is latched once the stack pointer has armed NMI.
     ///
-    /// Call this from the host loop whenever [`BusSignals`] change. Passing the
-    /// previous snapshot allows the CPU to detect the NMI rising edge internally,
-    /// so the caller does not need to track edge transitions for NMI.
-    ///
-    /// IRQ and FIRQ are level-triggered: their state is mirrored directly into
-    /// the CPU. The CPU will hold the line until the peripheral de-asserts it
-    /// (i.e. returns a snapshot without `IRQ`/`FIRQ` set on a subsequent tick).
-    ///
-    /// RESET is not handled here; the host loop is responsible for calling
-    /// [`Cpu::reset`] when `signals` contains [`BusSignals::RESET`].
-    ///
-    /// # Host loop pattern
-    /// ```ignore
-    /// let mut prev_signals = BusSignals::default();
-    /// loop {
-    ///     let cycles = cpu.step(&mut mem);
-    ///     let signals = peripheral.tick(cycles);
-    ///
-    ///     if signals.contains(BusSignals::RESET) {
-    ///         cpu.reset(&mut mem);
-    ///         prev_signals = BusSignals::default();
-    ///         continue;
-    ///     }
-    ///
-    ///     if signals != prev_signals {
-    ///         cpu.apply_signals(signals, prev_signals);
-    ///         prev_signals = signals;
-    ///     }
-    ///
-    ///     if cpu.halted() { break; }
-    /// }
-    /// ```
-    pub fn apply_signals(&mut self, signals: BusSignals, prev: BusSignals) {
-        // NMI: edge-triggered — arm on rising edge only
-        if signals.contains(BusSignals::NMI) && !prev.contains(BusSignals::NMI) {
-            self.trigger_nmi();
-        }
-        // IRQ/FIRQ: level-triggered — mirror current pin state
-        if signals.contains(BusSignals::FIRQ) {
-            self.int_lines.insert(BusSignals::FIRQ);
-        } else {
-            self.int_lines.remove(BusSignals::FIRQ);
-        }
-        if signals.contains(BusSignals::IRQ) {
-            self.int_lines.insert(BusSignals::IRQ);
-        } else {
-            self.int_lines.remove(BusSignals::IRQ);
+    /// RESET takes priority over interrupts. [`Self::step`] stays idle while
+    /// RESET is held and fetches the reset vector after release. To reset the
+    /// whole board, arrange for the memory map and peripherals to reset before
+    /// that vector fetch.
+    #[inline]
+    pub fn apply_signals(&mut self, signals: BusSignals) {
+        if signals != self.input_pins {
+            self.reset_pending |= signals.contains(BusSignals::RESET);
+            if signals.contains(BusSignals::NMI) && !self.input_pins.contains(BusSignals::NMI) {
+                self.trigger_nmi();
+            }
+            self.input_pins = signals;
         }
     }
 
-    /// Execute a single instruction (or handle a pending interrupt).
-    /// Returns the number of cycles consumed or ZERO if the CPU is halted.
+    /// Execute one instruction, service an interrupt, or advance reset.
     ///
-    /// Warning! Busy-loops in host code that doesn't check [`Self::halted`]
-    /// can lead to high CPU usage.
+    /// While RESET is held, this consumes one idle cycle without accessing
+    /// memory. After release it resets the CPU, fetches the vector, and returns
+    /// six cycles, the first cycles counted since reset. Only the two vector
+    /// reads access memory during those six cycles.
+    /// The next step fetches the first opcode. RESET takes priority over halt.
+    /// A halted CPU with no RESET activity returns zero.
     ///
     /// If the decoded instruction is illegal, the CPU records that in
     /// [`Self::illegal`] and continues execution unless the caller chooses to
-    /// stop or `halt_on_invalid`` is set.
+    /// stop or `halt_on_invalid` is set.
     pub fn step(&mut self, mem: &mut impl Memory) -> u64 {
+        if self.reset_pending {
+            if self.input_pins.contains(BusSignals::RESET) {
+                self.cycles += 1;
+                return 1;
+            }
+            self.reset(mem);
+            self.cycles = RESET_VECTOR_CYCLES;
+            return RESET_VECTOR_CYCLES;
+        }
         if self.halted {
             return 0;
         }
@@ -280,7 +267,8 @@ impl Cpu {
 
         // Handle SYNC state: wait for any interrupt edge
         if self.sync {
-            if !self.int_lines.is_empty() {
+            let level_interrupts = self.input_pins & (BusSignals::IRQ | BusSignals::FIRQ);
+            if self.nmi_pending || !level_interrupts.is_empty() {
                 self.sync = false;
             } else {
                 self.cycles += 1;
@@ -291,9 +279,9 @@ impl Cpu {
         // Handle CWAI state: entire state already pushed, waiting for a
         // serviceable interrupt (NMI is always serviceable; FIRQ/IRQ respect masks).
         if self.cwai {
-            let serviceable = self.int_lines.contains(BusSignals::NMI)
-                || (self.int_lines.contains(BusSignals::FIRQ) && !self.reg.cc.firq_inhibit())
-                || (self.int_lines.contains(BusSignals::IRQ) && !self.reg.cc.irq_inhibit());
+            let serviceable = self.nmi_pending
+                || (self.input_pins.contains(BusSignals::FIRQ) && !self.reg.cc.firq_inhibit())
+                || (self.input_pins.contains(BusSignals::IRQ) && !self.reg.cc.irq_inhibit());
             if !serviceable {
                 self.cycles += 1;
                 return 1;
@@ -314,28 +302,27 @@ impl Cpu {
 
     /// Run until at least `cycle_budget` cycles have been consumed.
     ///
-    /// This method stops only when the cycle budget is exhausted or
-    /// [`Self::halted`] becomes true. Illegal opcodes do not stop `run`; check
-    /// [`Self::illegal`] in the host loop or set `halt_on_invalid`.
+    /// This memory-only method stops when the budget is exhausted or a step
+    /// returns zero. Drive peripherals and sample pins between individual steps
+    /// when emulating a system with clocked devices.
     pub fn run(&mut self, mem: &mut impl Memory, cycle_budget: u64) -> u64 {
-        let start_cycles = self.cycles;
-        let target = self.cycles + cycle_budget;
-        while self.cycles < target && !self.halted {
-            self.step(mem);
+        let mut elapsed = 0u64;
+        while elapsed < cycle_budget {
+            let cycles = self.step(mem);
+            if cycles == 0 {
+                break;
+            }
+            elapsed = elapsed.saturating_add(cycles);
         }
-        self.cycles - start_cycles
+        elapsed
     }
 
     // ---- interrupt logic ----
 
     fn check_interrupts(&mut self, mem: &mut impl Memory) -> bool {
-        if self.int_lines.is_empty() {
-            return false;
-        }
-
         // NMI (edge-triggered, highest priority): clear the latch on service.
-        if self.int_lines.contains(BusSignals::NMI) {
-            self.int_lines.remove(BusSignals::NMI);
+        if self.nmi_pending {
+            self.nmi_pending = false;
             if !self.cwai {
                 self.reg.cc.set_entire(true);
                 self.push_entire_state(mem);
@@ -349,7 +336,7 @@ impl Cpu {
         }
 
         // FIRQ (level-triggered): do NOT clear — only the peripheral de-asserts.
-        if self.int_lines.contains(BusSignals::FIRQ) && !self.reg.cc.firq_inhibit() {
+        if self.input_pins.contains(BusSignals::FIRQ) && !self.reg.cc.firq_inhibit() {
             if !self.cwai {
                 self.reg.cc.set_entire(false);
                 self.push_word_s(mem, self.reg.pc);
@@ -364,7 +351,7 @@ impl Cpu {
         }
 
         // IRQ (level-triggered): do NOT clear — only the peripheral de-asserts.
-        if self.int_lines.contains(BusSignals::IRQ) && !self.reg.cc.irq_inhibit() {
+        if self.input_pins.contains(BusSignals::IRQ) && !self.reg.cc.irq_inhibit() {
             if !self.cwai {
                 self.reg.cc.set_entire(true);
                 self.push_entire_state(mem);
