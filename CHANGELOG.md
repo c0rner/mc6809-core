@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **BREAKING** `Memory::peek(&self, addr: u16) -> u8` is required on all memory backends for side-effect-free inspection.
 - The library supports `no_std` targets.
+- `BusSignals::EMPTY` names the pin state with every input de-asserted.
+
+### Changed
+- **BREAKING** `Cpu::apply_signals(signals)` takes one complete pin snapshot. The CPU tracks NMI edges and handles RESET. While RESET is held, steps consume idle cycles. The first step after release fetches the reset vector and clears halt.
+
+### Fixed
+- Complementing `BusSignals` flips only defined pin bits.
 
 ## [0.4.0] - 2026-11-25
 

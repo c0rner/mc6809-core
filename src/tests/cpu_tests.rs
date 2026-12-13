@@ -24,6 +24,7 @@ use crate::{
 /// Simple 64KB flat RAM mem for testing.
 struct TestMem {
     mem: [u8; 65536],
+    reads: Vec<u16>,
     writes: Vec<(u16, u8)>,
 }
 
@@ -31,6 +32,7 @@ impl TestMem {
     fn new() -> Self {
         Self {
             mem: [0u8; 65536],
+            reads: Vec::new(),
             writes: Vec::new(),
         }
     }
@@ -50,6 +52,7 @@ impl TestMem {
 impl Memory for TestMem {
     fn read(&mut self, addr: u16) -> u8 {
         let value = self.peek(addr);
+        self.reads.push(addr);
         println!("TestBus: Read {:04X} = {:02X}", addr, value);
         value
     }
@@ -1666,16 +1669,117 @@ fn apply_signals_nmi_edge_detection() {
     mem.mem[0xFFFD] = 0x00;
     mem.mem[0x0500] = 0x3B; // RTI
 
-    // Rising edge: prev=0, cur=NMI
-    cpu.apply_signals(BusSignals::NMI, BusSignals::default());
+    cpu.apply_signals(BusSignals::NMI);
     cpu.step(&mut mem); // takes NMI
     assert_eq!(cpu.registers().pc, 0x0500);
 
     cpu.step(&mut mem); // RTI
     assert_eq!(cpu.registers().pc, 0x0400);
 
-    // NMI held (no new edge): apply_signals with same prev and cur
-    cpu.apply_signals(BusSignals::NMI, BusSignals::NMI);
+    cpu.apply_signals(BusSignals::NMI);
     cpu.step(&mut mem); // must NOT re-trigger NMI
     assert_eq!(cpu.registers().pc, 0x0401, "held NMI must not re-trigger");
+}
+
+#[test]
+fn held_reset_idles_without_bus_access_and_releases_halt() {
+    let (mut cpu, mut mem) = setup(&[0x14], 0x0400); // XHCF
+    cpu.step(&mut mem);
+    assert!(cpu.halted());
+    assert_eq!(cpu.step(&mut mem), 0);
+    let halted_pc = cpu.registers().pc;
+    let halt_cycles = cpu.cycles();
+    mem.reads.clear();
+
+    cpu.apply_signals(BusSignals::RESET);
+    for _ in 0..3 {
+        assert_eq!(cpu.step(&mut mem), 1);
+        assert_eq!(cpu.registers().pc, halted_pc);
+    }
+    assert_eq!(cpu.cycles(), halt_cycles + 3);
+    assert!(mem.reads.is_empty());
+    assert!(mem.writes.is_empty());
+
+    mem.set_reset_vector(0x0500);
+    mem.mem[0x0500] = 0x12; // NOP
+    cpu.apply_signals(BusSignals::EMPTY);
+    assert_eq!(cpu.step(&mut mem), 4);
+    assert_eq!(cpu.cycles(), 4);
+    assert_eq!(mem.reads, [0xFFFE, 0xFFFF]);
+    assert_eq!(cpu.registers().pc, 0x0500);
+    assert!(!cpu.halted());
+    assert!(cpu.registers().cc.irq_inhibit());
+    assert!(cpu.registers().cc.firq_inhibit());
+    assert_eq!(cpu.step(&mut mem), 2);
+    assert_eq!(cpu.registers().pc, 0x0501);
+}
+
+#[test]
+fn run_counts_elapsed_cycles_across_a_pending_reset() {
+    let (mut cpu, mut mem) = setup(&[0x20, 0xFE], 0x0400); // BRA to itself
+    assert_eq!(cpu.run(&mut mem, 30), 30);
+    cpu.apply_signals(BusSignals::RESET);
+    cpu.apply_signals(BusSignals::EMPTY);
+
+    assert_eq!(cpu.run(&mut mem, 7), 7); // reset vector, then BRA
+    assert_eq!(cpu.cycles(), 7);
+    assert_eq!(cpu.registers().pc, 0x0400);
+}
+
+#[test]
+fn reset_preserves_held_interrupt_levels() {
+    for (signal, vector, set_line) in [
+        (
+            BusSignals::IRQ,
+            crate::cpu::VEC_IRQ,
+            Cpu::set_irq as fn(&mut Cpu, bool),
+        ),
+        (BusSignals::FIRQ, crate::cpu::VEC_FIRQ, Cpu::set_firq),
+    ] {
+        let (mut cpu, mut mem) = setup(&[0x12], 0x0400); // NOP
+        mem.write_bytes(vector, &[0x05, 0x00]);
+        cpu.apply_signals(signal | BusSignals::RESET);
+        cpu.apply_signals(signal);
+        assert_eq!(cpu.step(&mut mem), 4);
+
+        assert_eq!(cpu.step(&mut mem), 2); // Interrupt is masked after reset.
+        {
+            let mut regs = cpu.registers_mut();
+            regs.s = 0x0C00;
+            regs.cc = ConditionCodes::from_byte(0);
+        }
+        cpu.step(&mut mem); // The unchanged pin level is still asserted.
+        assert_eq!(cpu.registers().pc, 0x0500);
+
+        cpu.reset(&mut mem);
+        set_line(&mut cpu, false);
+        {
+            let mut regs = cpu.registers_mut();
+            regs.s = 0x0C00;
+            regs.cc = ConditionCodes::from_byte(0);
+        }
+        assert_eq!(cpu.step(&mut mem), 2);
+        cpu.apply_signals(signal);
+        cpu.step(&mut mem); // A snapshot can reassert the directly cleared pin.
+        assert_eq!(cpu.registers().pc, 0x0500);
+    }
+}
+
+#[test]
+fn reset_clears_pending_nmi_without_retriggering_a_held_pin() {
+    let (mut cpu, mut mem) = setup(&[0x12], 0x0400); // NOP
+    mem.write_bytes(crate::cpu::VEC_NMI, &[0x05, 0x00]);
+    cpu.registers_mut().s = 0x0C00;
+    cpu.apply_signals(BusSignals::NMI);
+    cpu.apply_signals(BusSignals::NMI | BusSignals::RESET);
+    cpu.apply_signals(BusSignals::NMI);
+    assert_eq!(cpu.step(&mut mem), 4);
+
+    cpu.registers_mut().s = 0x0C00; // Re-arm NMI after reset.
+    cpu.apply_signals(BusSignals::NMI);
+    assert_eq!(cpu.step(&mut mem), 2);
+    cpu.apply_signals(BusSignals::EMPTY);
+    cpu.apply_signals(BusSignals::NMI);
+    cpu.step(&mut mem);
+    assert_eq!(cpu.registers().pc, 0x0500);
 }

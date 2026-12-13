@@ -48,38 +48,32 @@ CPU reads use `Memory::read`, which can trigger device behavior such as clearing
 interrupt flag. Debuggers and disassemblers can call `Memory::peek` through a shared
 reference to inspect the same address without triggering that behavior.
 
-Systems with peripherals implement both traits on the same type. The `Memory` trait is
-passed to the CPU, while `Clocked::tick` is called separately by the host loop.
-The preferred way to feed signals into the CPU is `Cpu::apply_signals`, which handles
-NMI edge detection internally:
+If a system implements both traits, pass it to the CPU for memory access and call
+`Clocked::tick` from the host loop. `Cpu::apply_signals` tracks pin levels and NMI
+edges. Sample the pins before the first instruction:
 
 ```rust
-let mut prev_signals = BusSignals::default();
+let pins = system.tick(0);
+cpu.apply_signals(pins);
+if !pins.contains(BusSignals::RESET) {
+    cpu.reset(&mut system);
+    cpu.apply_signals(system.tick(0));
+}
 
 loop {
     let cycles = cpu.step(&mut system);
-    let signals = system.tick(cycles);
-
-    // RESET is handled before apply_signals so a held-RESET pin keeps the
-    // CPU quiescent and is not confused with a regular interrupt transition.
-    if signals.contains(BusSignals::RESET) {
-        cpu.reset(&mut system);
-        prev_signals = BusSignals::default();
-        continue;
+    if cycles == 0 {
+        break;
     }
-
-    // Only call into the CPU when something actually changed on the bus.
-    if signals != prev_signals {
-        cpu.apply_signals(signals, prev_signals);
-        prev_signals = signals;
-    }
-
-    if cpu.halted() { break; }
-    if cpu.illegal() {
-        // Optional host policy: stop, log, or ignore.
-    }
+    cpu.apply_signals(system.tick(cycles));
 }
 ```
+
+While RESET is held, each CPU step consumes one idle cycle without accessing
+memory. The first step after release fetches the reset vector. For a board-wide
+reset, restore the memory map and peripherals before that fetch. To let a
+watchdog wake a halted CPU, keep advancing peripheral time after a zero-cycle
+step and deliver the resulting pin snapshots.
 
 The individual `cpu.set_irq()`, `cpu.set_firq()`, and `cpu.trigger_nmi()` methods are
 still available for simpler setups where NMI edge detection is handled by the caller.
