@@ -9,7 +9,7 @@ categories = ["emulators", "embedded"]
 readme = "README.md"
 repository = "https://github.com/c0rner/mc6809-core"
 documentation = "https://docs.rs/mc6809-core/"
-include = ["/src", "/tests"]
+include = ["/src", "/tests", "/asm", "/examples", "/LICENSE", "/CHANGELOG.md"]
 
 [lib]
 name = "mc6809_core"
