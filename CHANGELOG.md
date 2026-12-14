@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 - **BREAKING** `Memory::peek(&self, addr: u16) -> u8` is required on all memory backends for side-effect-free inspection.
 - The library supports `no_std` targets.
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** `Cpu::apply_signals(signals)` takes one complete pin snapshot. The CPU tracks NMI edges and handles RESET. While RESET is held, steps consume idle cycles. The first step after release fetches the reset vector, clears halt, and consumes six cycles.
 
 ### Fixed
+- `CWAI` now takes 16 cycles to enter the wait state and four cycles to wake on an interrupt. The CPU saves the registers only once, on entry.
 - Complementing `BusSignals` flips only defined pin bits.
 
 ## [0.4.0] - 2026-11-25
@@ -99,7 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Bus` trait for pluggable memory and I/O backends
 - `alu`, `addressing`, `bus`, and `registers` public modules
 
-[Unreleased]: https://github.com/c0rner/mc6809-core/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/c0rner/mc6809-core/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/c0rner/mc6809-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/c0rner/mc6809-core/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/c0rner/mc6809-core/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/c0rner/mc6809-core/compare/v0.2.0...v0.3.1
